@@ -1,0 +1,34 @@
+{
+ "skill": "5fa9341c.8f900013",
+ "harness": "1.1",
+ "name": "Photo Globe",
+ "prompt": "A globe widget like the Apple Weather moon widget: a photorealistic globe on top, centered on me and slightly tilted, with the real day/night terminator, NASA day and night imagery hosted as pictures in my GitHub repository and cut along the night side, and the date and time under it with the time zone, like \"Dec 15 12:44 PT\", accurate to the minute.",
+ "look": {
+  "level": 3,
+  "style": "Photo globe",
+  "idea": "Where on Earth it is day or night now",
+  "hero": "A NASA picture of the globe centered on you, night side cut live along the terminator",
+  "archetype": "picture",
+  "palette": "black space, NASA Blue Marble day and Black Marble night pictures, dusk fading into the edge of night, thin blue air ring on the lit side, faint stars",
+  "type": "default"
+ },
+ "hosts": [
+  "raw.githubusercontent.com"
+ ],
+ "location": true,
+ "settings": [],
+ "connector": null,
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "asked",
+   "words": "increase the update rate so the minute time is accurate",
+   "every": 1
+  },
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 15
+  }
+ ]
+}
