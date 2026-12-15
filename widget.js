@@ -189,13 +189,16 @@ widget = {
   extraWide: ctx => widget.render(ctx),
   render(ctx) {
     const f = ctx.family, W = ctx.width - 40, H = ctx.height - 40, again = round("arrow-clockwise", "Refresh", "refresh", {});
-    // Small, as the Weather moon: a 100 pt globe on top, under it 1 line with the date, the time and the time zone.
+    // Small, as the Weather moon: a 100 pt globe on top, under it 1 line with the date, the time and the time zone. The line has
+    // no box: stars show behind it, and a soft dark halo round the letters keeps a star from reading as a dot between words.
     if (f === "small") {
       const day = formatOf(ctx.locale, { month: "short", day: "numeric", timeZone: ctx.timeZone }).format(new Date(ctx.now));
-      // stars over all of the widget but the line of text (the globe's middle is 20 + 50 pt from the top)
-      const sky = (X, Y) => Math.abs(X) < ctx.width / 2 - 3 && Y > -67 && Y < ctx.height - 73 && !(Math.abs(X) < 64 && Y > 50);
+      const line = ctx.state.stale ? day : (day + " " + clock(ctx, ctx.now) + " " + zone(ctx)).trim(), font = ctx.units.hours === 12 ? 13 : 15;
+      // stars over all of the widget, round the line of text too, but not on the strip of its letters (about 18 pt high, its
+      // middle some 66 pt under the globe's middle, with a margin; the globe's middle is 20 + 50 pt from the top)
+      const half = line.length * font * 0.31 + 3, sky = (X, Y) => Math.abs(X) < ctx.width / 2 - 3 && Y > -67 && Y < ctx.height - 73 && !(Math.abs(X) < half && Math.abs(Y - 66) < 13);
       return VStack({ ...root, padding: { top: 0, leading: 4, trailing: 4, bottom: 1 }, spacing: 0 }, globe(ctx, 100, sky), Spacer({ minLength: 3 }),
-        t(ctx.state.stale ? day : (day + " " + clock(ctx, ctx.now) + " " + zone(ctx)).trim(), ctx.units.hours === 12 ? 13 : 15, "semibold", { minScale: 0.85 }));
+        t(line, font, "semibold", { minScale: 0.85, shadow: { color: "#000000", radius: 3, x: 0, y: 0 } }));
     }
     // The other sizes: the globe and a few words, 13 parts at most, as a picture for each minute allows.
     if (f === "medium" || f === "extraWide")
