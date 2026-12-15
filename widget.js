@@ -86,7 +86,7 @@ const size = (w, h) => ({ minWidth: w, maxWidth: w, minHeight: h, maxHeight: h }
 const picture = (url, D, which, c) => Image(url, { mode: "fill", media: true, width: 2 * D, height: D, offset: { x: r2((which === "day" ? D / 2 : -D / 2) - c[0]), y: r2(-c[1]) }, label: "Satellite picture of the Earth" });
 // The stars behind the Earth, as a weather satellite sees them (6.6 Earth radii out, above the middle of the view): the bit
 // of sky on the far side of the Earth from it, which turns with the clock. The Earth hides the middle; the rest shows around
-// the globe, inside `area` (x right, y down, in points from the middle of the globe). The 36 brightest, by magnitude in size.
+// the globe, inside `box` (x right, y down, in points from the middle of the globe; less a `hole` for the line of text).
 const SEEN_FROM = 6.62, TAN_EARTH = Math.tan(Math.asin(1 / SEEN_FROM)), B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 let CATALOG = null;
 function catalog() {
@@ -101,22 +101,27 @@ function catalog() {
   }
   return CATALOG = out;
 }
-function stars(ctx, view, D, area) {
-  const sky = catalog(), gmst = (280.46061837 + 360.98564736629 * (ctx.now / 864e5 - 10957.5)) % 360;
-  const l0 = (view.lon + gmst) * R, p0 = view.lat * R, cl = Math.cos(l0), sl = Math.sin(l0), cp = Math.cos(p0), sp = Math.sin(p0);
-  const f = D / 2 / TAN_EARTH, seen = [];
-  for (let i = 0; i < sky.length; i += 4) {
-    const z = sky[i] * cp * cl + sky[i + 1] * cp * sl + sky[i + 2] * sp;
-    if (z > -0.85) continue;
-    const X = f * (sky[i + 1] * cl - sky[i] * sl) / -z, Y = f * (sky[i + 2] * cp - sp * (sky[i] * cl + sky[i + 1] * sl)) / z;
-    if (Math.hypot(X, Y) > D / 2 + 1 && area(X, Y)) seen.push([X, Y, sky[i + 3]]);
-  }
-  const d = [];
-  for (const [X, Y, mag] of seen.sort((a, b) => a[2] - b[2]).slice(0, 36)) {
-    const r = between(1.25 - 0.16 * mag, 0.35, 1.5) / D, u = +(0.5 + X / D).toFixed(3), v = +(0.5 + Y / D).toFixed(3);
+function stars(ctx, view, D, box) {
+  const sky = catalog(), BLOCK = 12e5, block = Math.floor(ctx.now / BLOCK), f = D / 2 / TAN_EARTH;
+  // where each star stands at a moment: [x, y] in points from the middle of the globe, or null when it is not behind it
+  const at = ms => {
+    const gmst = (280.46061837 + 360.98564736629 * (ms / 864e5 - 10957.5)) % 360, l0 = (view.lon + gmst) * R, p0 = view.lat * R;
+    const cl = Math.cos(l0), sl = Math.sin(l0), cp = Math.cos(p0), sp = Math.sin(p0);
+    return i => { const z = sky[i] * cp * cl + sky[i + 1] * cp * sl + sky[i + 2] * sp; return z > -0.8 ? null : [f * (sky[i + 1] * cl - sky[i] * sl) / -z, f * (sky[i + 2] * cp - sp * (sky[i] * cl + sky[i + 1] * sl)) / z]; };
+  };
+  const inBox = ([X, Y], m) => X > box.left - m && X < box.right + m && Y > box.top - m && Y < box.bottom + m;
+  const shows = q => q && inBox(q, 0) && Math.hypot(q[0], q[1]) > D / 2 + 1 && !(box.hole && Math.abs(q[0]) < box.hole.half && Math.abs(q[1] - box.hole.y) < box.hole.high);
+  // The stars of this 20 minutes: the 44 brightest (28 in large) that come into view in it (from its middle the sky turns 2.5° each way).
+  // Every minute of it draws the same dots in the same order, so that iOS slides each dot as the sky turns; a star out of
+  // view has no size. Every 20 minutes the set changes, and the id makes iOS fade to it.
+  const middle = at((block + 0.5) * BLOCK), m = f * Math.tan(2.75 * R), set = [];
+  for (let i = 0; i < sky.length; i += 4) { const q = middle(i); if (q && inBox(q, m) && Math.hypot(q[0], q[1]) > D / 2 - m) set.push([i, sky[i + 3]]); }
+  const now = at(ctx.now), d = [];
+  for (const [i, mag] of set.sort((a, b) => a[1] - b[1]).slice(0, box.most ?? 44).sort((a, b) => a[0] - b[0])) {
+    const q = now(i) ?? middle(i), r = shows(now(i)) ? between(1.25 - 0.16 * mag, 0.35, 1.5) / D : 0, u = +(0.5 + q[0] / D).toFixed(3), v = +(0.5 + q[1] / D).toFixed(3);
     d.push(["M", +(u + r).toFixed(4), v], ["A", u, v, +r.toFixed(4), 0, 360]);
   }
-  return d.length ? Path({ d, fill: { color: INK, opacity: 0.8 }, width: D, height: D }) : null;
+  return d.length ? Path({ d, fill: { color: INK, opacity: 0.8 }, width: D, height: D, id: "sky" + block.toString(36), transition: "opacity" }) : null;
 }
 // A thin ring of air just inside the rim, lit where the sun is and fading out on the night side: 1 Path, its color going round.
 function ring(sv, D) {
@@ -196,7 +201,7 @@ widget = {
       const line = ctx.state.stale ? day : (day + " " + clock(ctx, ctx.now) + " " + zone(ctx)).trim(), font = ctx.units.hours === 12 ? 13 : 15;
       // stars over all of the widget, round the line of text too, but not on the strip of its letters (about 18 pt high, its
       // middle some 66 pt under the globe's middle, with a margin; the globe's middle is 20 + 50 pt from the top)
-      const half = line.length * font * 0.31 + 3, sky = (X, Y) => Math.abs(X) < ctx.width / 2 - 3 && Y > -67 && Y < ctx.height - 73 && !(Math.abs(X) < half && Math.abs(Y - 66) < 13);
+      const sky = { left: 3 - ctx.width / 2, right: ctx.width / 2 - 3, top: -67, bottom: ctx.height - 73, hole: { half: line.length * font * 0.31 + 3, y: 66, high: 14 } };
       return VStack({ ...root, padding: { top: 0, leading: 4, trailing: 4, bottom: 1 }, spacing: 0 }, globe(ctx, 100, sky), Spacer({ minLength: 3 }),
         t(line, font, "semibold", { minScale: 0.85, shadow: { color: "#000000", radius: 3, x: 0, y: 0 } }));
     }
@@ -205,7 +210,7 @@ widget = {
       return HStack({ ...root, spacing: f === "medium" ? 16 : 32, align: "top" }, globe(ctx, f === "medium" ? H : Math.min((W - 32) / 2, H), null), info(ctx, f === "medium" ? 28 : 34, true, { maxHeight: "infinity" }), again);
     // Large: the place and the hour of the day on top, the globe, and today's sunrise and sunset under it.
     // (The refresh button is left out here: a picture for each minute leaves room for 13 parts, and load() runs every 15 minutes.)
-    const D = Math.min(W, H - 103), beside = (X, Y) => Math.abs(X) < ctx.width / 2 - 3 && Math.abs(Y) < D / 2 + 4;
+    const D = Math.min(W, H - 103), beside = { left: 3 - ctx.width / 2, right: ctx.width / 2 - 3, top: -D / 2 - 4, bottom: D / 2 + 4, most: 28 };
     return VStack({ ...root, spacing: 12 }, info(ctx, 34, false), globe(ctx, D, beside), second(riseSet(ctx), 15, { minScale: 0.85 }));
   },
 };
